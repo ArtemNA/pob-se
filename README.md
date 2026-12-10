@@ -46,6 +46,18 @@ Where it goes:
 Installing or updating Path of Building may register its own handler again;
 run `pob-se install` once more if that happens.
 
+## Status
+
+Quickly written, MIT, use it however you like.
+
+- **Windows**: tested end to end: install, uninstall (restores Path of
+  Building's registry keys exactly), and a real `pob://pobbin/…` link opening the
+  build in Solved Exile.
+- **macOS, Linux**: compile cleanly (`cargo clippy -D warnings`), not yet run on
+  a real machine.
+- Downloads tested live against pobb.in only; the other sites use the URLs from
+  Path of Building's own table.
+
 ## Other commands
 
 ```sh
