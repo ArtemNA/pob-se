@@ -183,11 +183,24 @@ pub fn parse(uri: &str) -> Result<BuildLink, LinkError> {
             site: site_id.to_string(),
         })?;
 
-    let id = id
+    // poe.ninja passes a query, e.g.
+    // pob2://poeninja/overview/code?account=a-1&name=B&overview=forbidden-rites
+    // PoB appends it to the download URL as is; do the same, but only where the
+    // id is the last part of the URL template.
+    let (path, query) = match id.split_once('?') {
+        Some((p, q)) => (p, Some(q)),
+        None => (id, None),
+    };
+    let path = path
         .trim_start_matches(['/', '\\'])
         .trim_end_matches(['/', '\\'])
         .replace('\\', "/");
-    if !is_valid_id(&id) {
+    let id = match query {
+        Some(q) => format!("{path}?{q}"),
+        None => path.clone(),
+    };
+    let query_ok = query.is_none_or(|q| site.download.ends_with("{}") && is_valid_query(q));
+    if !is_valid_id(&path) || !query_ok {
         return Err(LinkError::BadBuildId(id));
     }
 
@@ -199,8 +212,17 @@ pub fn parse(uri: &str) -> Result<BuildLink, LinkError> {
     })
 }
 
+/// Query strings: `key=value` pairs of URL-safe characters, no fragment.
+fn is_valid_query(q: &str) -> bool {
+    !q.is_empty()
+        && q.len() <= 500
+        && q.chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '~' | '=' | '&' | '%' | '+')
+        })
+}
+
 /// Ids are path fragments such as `Y6jHZomP3qPi` or `u/user/abc`. Anything
-/// that could change the request target (query, fragment, `..`) is rejected.
+/// that could change the request target (fragment, `..`) is rejected.
 fn is_valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 200
@@ -291,6 +313,23 @@ mod tests {
     }
 
     #[test]
+    fn parses_poe_ninja_query_links() {
+        let l = parse(
+            "pob2://poeninja/overview/code?account=heygyus-0416&name=ResurrectForbidden&overview=forbidden-rites",
+        )
+        .unwrap();
+        assert_eq!(
+            l.download_url,
+            "https://poe.ninja/poe2/pob/raw/overview/code?account=heygyus-0416&name=ResurrectForbidden&overview=forbidden-rites"
+        );
+        let l = parse("pob://poeninja/overview/code/?account=a%20b&name=C").unwrap();
+        assert_eq!(
+            l.download_url,
+            "https://poe.ninja/poe1/pob/raw/overview/code?account=a%20b&name=C"
+        );
+    }
+
+    #[test]
     fn rejects_bad_input() {
         assert_eq!(parse("https://pobb.in/x"), Err(LinkError::NotPobLink));
         assert_eq!(parse("pob3://pobbin/x"), Err(LinkError::NotPobLink));
@@ -298,14 +337,27 @@ mod tests {
             parse("pob://pobbin"),
             Err(LinkError::BadBuildId(_))
         ));
+        // A query only where the id ends the URL template.
         assert!(matches!(
-            parse("pob://pobbin/a?b=c"),
+            parse("pob://poedb/a?b=c"),
             Err(LinkError::BadBuildId(_))
         ));
         assert!(matches!(
-            parse("pob://pobbin/a?b"),
+            parse("pob2://rentry/a?b=c"),
             Err(LinkError::BadBuildId(_))
         ));
+        for bad in [
+            "pob2://poeninja/a?",
+            "pob2://poeninja/a?b c",
+            "pob2://poeninja/a?b=\"x\"",
+            "pob2://poeninja/a?b#c",
+            "pob2://poeninja/a?b?c",
+            "pob2://poeninja/a?b/c",
+            "pob2://poeninja/?b=c",
+        ] {
+            assert!(matches!(parse(bad), Err(LinkError::BadBuildId(_))), "{bad}");
+        }
+        assert!(matches!(parse("pob://pobbin/a?b"), Ok(BuildLink { .. })));
         assert!(matches!(
             parse("pob://pobbin/a b"),
             Err(LinkError::BadBuildId(_))

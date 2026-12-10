@@ -55,7 +55,7 @@ Quickly written, MIT, use it however you like.
   build in Solved Exile.
 - **macOS, Linux**: compile cleanly (`cargo clippy -D warnings`), not yet run on
   a real machine.
-- Downloads tested live against pobb.in only; the other sites use the URLs from
+- Downloads tested live against pobb.in and poe.ninja (PoE 2); the other sites use the URLs from
   Path of Building's own table.
 
 ## Other commands
