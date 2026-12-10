@@ -1,17 +1,35 @@
 //! User-facing messages. A protocol handler runs without a terminal, so errors
 //! go to a native dialog where one exists.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// Windows only: set when output reaches a terminal or a pipe. Then messages
+/// are printed, and a dialog is shown only when nobody could see the output
+/// (a double click, or a link opened from the browser).
+static HAS_OUTPUT: AtomicBool = AtomicBool::new(false);
+
+#[allow(dead_code)]
+pub fn set_has_output(value: bool) {
+    HAS_OUTPUT.store(value, Ordering::Relaxed);
+}
+
 pub fn error(msg: &str) {
     eprintln!("pob-se: {msg}");
+    #[cfg(windows)]
+    if HAS_OUTPUT.load(Ordering::Relaxed) {
+        return;
+    }
     show(msg, true);
 }
 
-/// Result of install/uninstall/status: a dialog on Windows (the binary has no
-/// console there), plain stdout elsewhere.
+/// Result of install/uninstall/status: stdout, plus a dialog on Windows when
+/// there is no console to print to.
 pub fn info(msg: &str) {
     println!("{msg}");
     #[cfg(windows)]
-    show(msg, false);
+    if !HAS_OUTPUT.load(Ordering::Relaxed) {
+        show(msg, false);
+    }
 }
 
 #[cfg(windows)]

@@ -26,11 +26,18 @@ pub fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// Lets `println!` reach the terminal when started from one on Windows.
+/// Lets `println!` reach the terminal when started from one on Windows, and
+/// records whether any output is visible (terminal or redirected stdout).
 #[cfg(windows)]
 fn attach_console() {
-    use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
-    unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::System::Console::{
+        ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE,
+    };
+    let out = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
+    let redirected = !out.is_null() && out != INVALID_HANDLE_VALUE;
+    let attached = !redirected && unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } != 0;
+    notify::set_has_output(redirected || attached);
 }
 
 fn resolve(uri: &str) -> Result<(link::BuildLink, String), String> {
