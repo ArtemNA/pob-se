@@ -90,11 +90,12 @@ pub fn install() -> Result<String, String> {
     }
 
     let entry = format!(
-        "[Desktop Entry]\nType=Application\nName=PoB links → Solved Exile\n\
+        "[Desktop Entry]\nType=Application\nName={name}\n\
          Comment=Opens pob:// and pob2:// build links in Solved Exile\n\
          Exec={} %u\nTerminal=false\nNoDisplay=true\n\
          MimeType=x-scheme-handler/pob;x-scheme-handler/pob2;\n",
-        exec_quote(&exe.to_string_lossy())
+        exec_quote(&exe.to_string_lossy()),
+        name = crate::APP_NAME
     );
     std::fs::create_dir_all(desktop.parent().unwrap()).map_err(|e| e.to_string())?;
     std::fs::write(&desktop, entry)
@@ -146,6 +147,13 @@ pub fn uninstall() -> Result<String, String> {
             .status();
     }
     Ok(report.join("\n"))
+}
+
+/// True when both schemes open our desktop entry.
+pub fn is_installed() -> bool {
+    SCHEMES
+        .iter()
+        .all(|s| query_default(s).as_deref() == Some(DESKTOP_FILE))
 }
 
 pub fn status() -> Result<String, String> {

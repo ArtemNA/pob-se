@@ -7,7 +7,7 @@
 use super::{SCHEMES, copy_self};
 use std::path::PathBuf;
 use winreg::RegKey;
-use winreg::enums::{HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, KEY_READ};
+use winreg::enums::{HKEY_CLASSES_ROOT, HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE};
 
 const BACKUP_ROOT: &str = r"Software\pob-se\backup";
 
@@ -94,7 +94,22 @@ pub fn install() -> Result<String, String> {
         set(&cmd, "", &format!("\"{}\" \"%1\"", exe.display()))?;
         report.push(format!("{scheme}:// → Solved Exile"));
     }
+    forget_cached_name(&hkcu, &exe);
     Ok(report.join("\n"))
+}
+
+/// Windows caches an exe's display name by path. After an update from a build
+/// without a version resource, browsers would keep showing "pob-se.exe", so
+/// drop the cached entries for our own path; Windows re-reads them on demand.
+fn forget_cached_name(hkcu: &RegKey, exe: &std::path::Path) {
+    const MUI_CACHE: &str =
+        r"Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache";
+    let Ok(cache) = hkcu.open_subkey_with_flags(MUI_CACHE, KEY_SET_VALUE) else {
+        return;
+    };
+    for suffix in ["FriendlyAppName", "ApplicationCompany"] {
+        let _ = cache.delete_value(format!("{}.{suffix}", exe.display()));
+    }
 }
 
 pub fn uninstall() -> Result<String, String> {
@@ -142,6 +157,17 @@ pub fn uninstall() -> Result<String, String> {
         }
     }
     Ok(report.join("\n"))
+}
+
+/// True when both schemes run this program.
+pub fn is_installed() -> bool {
+    let hkcr = RegKey::predef(HKEY_CLASSES_ROOT);
+    SCHEMES.iter().all(|s| {
+        hkcr.open_subkey_with_flags(s, KEY_READ)
+            .ok()
+            .and_then(|k| handler_command(&k))
+            .is_some_and(|c| is_ours(&c))
+    })
 }
 
 pub fn status() -> Result<String, String> {

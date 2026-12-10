@@ -9,11 +9,11 @@ mod macos;
 mod windows;
 
 #[cfg(target_os = "linux")]
-pub use linux::{install, status, uninstall};
+pub use linux::{install, is_installed, status, uninstall};
 #[cfg(target_os = "macos")]
-pub use macos::{install, status, uninstall};
+pub use macos::{install, is_installed, status, uninstall};
 #[cfg(windows)]
-pub use windows::{install, status, uninstall};
+pub use windows::{install, is_installed, status, uninstall};
 
 pub const SCHEMES: [&str; 2] = ["pob", "pob2"];
 

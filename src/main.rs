@@ -1,6 +1,10 @@
 // A protocol handler must not flash a console window on Windows.
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+/// Shown by browsers ("Open Solved Exile build opener (unofficial)?"), dialogs,
+/// the macOS app bundle, the Linux desktop entry and the Windows file details.
+pub const APP_NAME: &str = env!("POB_SE_APP_NAME");
+
 mod fetch;
 mod install;
 mod link;
@@ -15,6 +19,7 @@ const USAGE: &str = "\
 pob-se: opens Path of Building links (pob://, pob2://) in Solved Exile
 
 Usage:
+  pob-se                   Ask, then install or uninstall (whichever applies)
   pob-se install           Handle pob:// and pob2:// links (current user only)
   pob-se uninstall         Give the links back to the previous handler
   pob-se status            Show who handles the links now
@@ -151,9 +156,31 @@ fn action_from_name(path: &std::path::Path) -> Option<NamedAction> {
     }
 }
 
+/// One file for both directions: asks to install when the links are not ours
+/// yet, and to give them back when they are.
+fn toggle() -> ExitCode {
+    let installed = install::is_installed();
+    let question = if installed {
+        "pob:// and pob2:// build links open in Solved Exile now.\n\n\
+         Give them back to Path of Building?"
+    } else {
+        "Open Path of Building links (pob://, pob2://) from pobb.in, poe.ninja, \
+         Maxroll and other build sites in Solved Exile?\n\n\
+         Run this again any time to undo it."
+    };
+    match notify::confirm(question) {
+        Some(true) if installed => report(install::uninstall()),
+        Some(true) => report(install::install()),
+        Some(false) => ExitCode::SUCCESS,
+        None => {
+            eprintln!("{USAGE}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
 /// Started without arguments: `*-install` / `*-uninstall` binaries do that;
-/// otherwise a double click on Windows asks what to do, the macOS bundle waits
-/// for the URL Apple Event, and elsewhere usage is printed.
+/// the macOS app bundle waits for the URL Apple Event; otherwise toggle.
 fn no_args() -> ExitCode {
     match std::env::current_exe()
         .ok()
@@ -163,14 +190,6 @@ fn no_args() -> ExitCode {
         Some(NamedAction::Uninstall) => return report(install::uninstall()),
         None => {}
     }
-    #[cfg(windows)]
-    {
-        match notify::ask_install() {
-            Some(true) => report(install::install()),
-            Some(false) => report(install::uninstall()),
-            None => ExitCode::SUCCESS,
-        }
-    }
     #[cfg(target_os = "macos")]
     {
         let in_bundle = std::env::current_exe()
@@ -178,17 +197,10 @@ fn no_args() -> ExitCode {
             .unwrap_or(false);
         if in_bundle {
             macos_app::run();
-            ExitCode::SUCCESS
-        } else {
-            println!("{USAGE}");
-            ExitCode::SUCCESS
+            return ExitCode::SUCCESS;
         }
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
-    {
-        println!("{USAGE}");
-        ExitCode::SUCCESS
-    }
+    toggle()
 }
 
 #[cfg(test)]

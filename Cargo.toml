@@ -1,9 +1,12 @@
 [package]
 name = "pob-se"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Opens pob:// and pob2:// build links in Solved Exile instead of Path of Building"
 license = "MIT"
+
+[build-dependencies]
+embed-resource = "3"
 
 [dependencies]
 

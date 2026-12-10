@@ -1,5 +1,5 @@
 //! macOS: URL schemes belong to app bundles, so install builds a minimal
-//! `~/Applications/PoB to Solved Exile.app` around this binary, registers it
+//! `~/Applications/<APP_NAME>.app` around this binary, registers it
 //! with LaunchServices and makes it the default handler of both schemes.
 //!
 //! The LS* calls are deprecated in favour of async NSWorkspace APIs (macOS 12+)
@@ -15,7 +15,8 @@ use std::path::PathBuf;
 use std::process::Command;
 
 pub const BUNDLE_ID: &str = "local.pob-se.handler";
-const APP_NAME: &str = "PoB to Solved Exile.app";
+/// Bundle name used by 0.1.0; removed on install and uninstall.
+const LEGACY_APP: &str = "PoB to Solved Exile.app";
 const LSREGISTER: &str = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
 
 fn home() -> Result<PathBuf, String> {
@@ -25,7 +26,9 @@ fn home() -> Result<PathBuf, String> {
 }
 
 fn app_path() -> Result<PathBuf, String> {
-    Ok(home()?.join("Applications").join(APP_NAME))
+    Ok(home()?
+        .join("Applications")
+        .join(format!("{}.app", crate::APP_NAME)))
 }
 
 fn state_path() -> Result<PathBuf, String> {
@@ -39,7 +42,8 @@ fn info_plist() -> String {
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key><string>{BUNDLE_ID}</string>
-    <key>CFBundleName</key><string>PoB to Solved Exile</string>
+    <key>CFBundleName</key><string>{name}</string>
+    <key>CFBundleDisplayName</key><string>{name}</string>
     <key>CFBundleExecutable</key><string>pob-se</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>{version}</string>
@@ -57,7 +61,8 @@ fn info_plist() -> String {
 </dict>
 </plist>
 "#,
-        version = env!("CARGO_PKG_VERSION")
+        version = env!("CARGO_PKG_VERSION"),
+        name = crate::APP_NAME
     )
 }
 
@@ -79,7 +84,23 @@ fn set_handler(scheme: &str, bundle_id: &str) -> Result<(), String> {
     }
 }
 
+/// Unregisters and deletes an app bundle; returns whether one was there.
+fn remove_bundle(app: &std::path::Path) -> Result<bool, String> {
+    if !app.exists() {
+        return Ok(false);
+    }
+    let _ = Command::new(LSREGISTER).arg("-u").arg(app).status();
+    std::fs::remove_dir_all(app).map_err(|e| format!("Cannot remove {}: {e}", app.display()))?;
+    Ok(true)
+}
+
+fn legacy_app_path() -> Result<PathBuf, String> {
+    Ok(home()?.join("Applications").join(LEGACY_APP))
+}
+
 pub fn install() -> Result<String, String> {
+    // Same bundle id under the 0.1.0 name: drop it so only one app claims it.
+    remove_bundle(&legacy_app_path()?)?;
     let app = app_path()?;
     let contents = app.join("Contents");
     std::fs::create_dir_all(contents.join("MacOS")).map_err(|e| e.to_string())?;
@@ -142,18 +163,24 @@ pub fn uninstall() -> Result<String, String> {
         }
     }
 
-    let app = app_path()?;
-    if app.exists() {
-        let _ = Command::new(LSREGISTER).arg("-u").arg(&app).status();
-        std::fs::remove_dir_all(&app)
-            .map_err(|e| format!("Cannot remove {}: {e}", app.display()))?;
-        report.push(format!("Removed {}", app.display()));
+    for app in [app_path()?, legacy_app_path()?] {
+        if remove_bundle(&app)? {
+            report.push(format!("Removed {}", app.display()));
+        }
     }
     let _ = std::fs::remove_file(&state);
     if let Some(dir) = state.parent() {
         let _ = std::fs::remove_dir(dir);
     }
     Ok(report.join("\n"))
+}
+
+/// True when both schemes open our bundle and it is still on disk.
+pub fn is_installed() -> bool {
+    let ours = SCHEMES
+        .iter()
+        .all(|s| default_handler(s).is_some_and(|h| h.eq_ignore_ascii_case(BUNDLE_ID)));
+    ours && app_path().is_ok_and(|p| p.exists())
 }
 
 pub fn status() -> Result<String, String> {

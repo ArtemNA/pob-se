@@ -26,58 +26,59 @@ Example: `pob://pobbin/Y6jHZomP3qPi`
 
 ## Install
 
-**Windows, the easy way:** download from
-[Releases](https://github.com/ArtemNA/pob-se/releases/latest) and double-click:
+One file, one click. Run it again to undo. Per user, no admin rights.
 
-- `pob-se-install.exe`: take over `pob://` and `pob2://` links
-- `pob-se-uninstall.exe`: give them back to Path of Building
+**Windows:** download `pob-se.exe` from
+[Releases](https://github.com/ArtemNA/pob-se/releases/latest) and double-click
+it. It asks whether to take over `pob://` and `pob2://` links; run it again and
+it offers to give them back to Path of Building. The exe is not code-signed, so
+SmartScreen may warn on first run ("More info" → "Run anyway").
 
-The exes are not code-signed, so Windows SmartScreen may warn on first run
-("More info" → "Run anyway"). All three files are the same program; the file
-name picks the action.
-
-**From the command line** (any OS): one small binary, no runtime. Downloads use the system `curl` (built into
-Windows 10 1803+, macOS and most Linux desktops). Everything is per user, no
-admin rights.
+**macOS (Apple Silicon) and Linux (x86_64):** paste into Terminal:
 
 ```sh
-pob-se install      # take over pob:// and pob2://
-pob-se status       # show who handles the links
-pob-se uninstall    # give the links back to Path of Building
+curl -fsSL https://github.com/ArtemNA/pob-se/releases/latest/download/install.sh | sh
 ```
 
-On Windows you can also double-click `pob-se.exe` and answer the dialog. Any
-copy of the binary whose name ends in `-install` or `-uninstall` does that
-action on a double click.
+The script downloads the binary for your system, checks its SHA-256 and asks
+the same question. Run the same command again to undo. Files fetched this way
+are not quarantined, so macOS does not block the unsigned app.
 
 Where it goes:
 
 - **Windows**: `%LOCALAPPDATA%\pob-se\pob-se.exe`, registry keys under
-  `HKCU\Software\Classes\pob` and `pob2`. The previous Path of Building keys are
-  saved and restored by `uninstall`.
-- **macOS**: `~/Applications/PoB to Solved Exile.app`, set as the default
-  handler through LaunchServices.
-- **Linux**: `~/.local/bin/pob-se` and `~/.local/share/applications/pob-se.desktop`,
-  set with `xdg-mime`.
+  `HKCU\Software\Classes\pob` and `pob2`. The previous Path of Building keys
+  are saved and restored on uninstall.
+- **macOS**: `~/Applications/Solved Exile build opener (unofficial).app`, set as
+  the default handler through LaunchServices.
+- **Linux**: `~/.local/bin/pob-se` and
+  `~/.local/share/applications/pob-se.desktop`, set with `xdg-mime`.
 
 Installing or updating Path of Building may register its own handler again;
-run `pob-se install` once more if that happens.
+just run pob-se once more if that happens.
+
+Browsers ask before opening the app ("Open Solved Exile build opener
+(unofficial)?"). Tick "Always allow" in that prompt to skip it next time.
 
 ## Status
 
 Quickly written, MIT, use it however you like.
 
-- **Windows**: tested end to end: install, uninstall (restores Path of
-  Building's registry keys exactly), and a real `pob://pobbin/…` link opening the
-  build in Solved Exile.
-- **macOS, Linux**: compile cleanly (`cargo clippy -D warnings`), not yet run on
-  a real machine.
-- Downloads tested live against pobb.in and poe.ninja (PoE 2); the other sites use the URLs from
-  Path of Building's own table.
+- **Windows 11**: install, uninstall (restores Path of Building's registry keys
+  exactly) and real links from pobb.in and poe.ninja opening in Solved Exile.
+- **macOS 26 (Apple Silicon)**: install and uninstall through `install.sh`, and
+  a real `pob://` link opening the build in the browser.
+- **Linux**: tested in a sandbox (WSL Ubuntu) with stand-ins for `xdg-mime` and
+  `xdg-open`; not yet on a real desktop. Chrome on Linux names the handler
+  `xdg-open` in its prompt.
+- Downloads tested live against pobb.in and poe.ninja; the other sites use the
+  URLs from Path of Building's own table.
 
-## Other commands
+## Command line
 
 ```sh
+pob-se                                     # ask, then install or uninstall
+pob-se install | uninstall | status
 pob-se pob://pobbin/Y6jHZomP3qPi           # open one link
 pob-se resolve pob://pobbin/Y6jHZomP3qPi   # print the Solved Exile URL only
 ```
@@ -86,6 +87,9 @@ pob-se resolve pob://pobbin/Y6jHZomP3qPi   # print the Solved Exile URL only
 
 ```sh
 cargo build --release
+# static Linux binary from any host:
+rustup target add x86_64-unknown-linux-musl
+CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld cargo build --release --target x86_64-unknown-linux-musl
 ```
 
 ## How it works

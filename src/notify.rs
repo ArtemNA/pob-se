@@ -38,7 +38,7 @@ fn show(msg: &str, is_error: bool) {
         MB_ICONERROR, MB_ICONINFORMATION, MB_OK, MessageBoxW,
     };
     let text = crate::wide(msg);
-    let title = crate::wide("PoB links → Solved Exile");
+    let title = crate::wide(crate::APP_NAME);
     let icon = if is_error {
         MB_ICONERROR
     } else {
@@ -54,30 +54,46 @@ fn show(msg: &str, is_error: bool) {
     };
 }
 
+/// Yes/no question: a dialog on Windows, the terminal elsewhere. `None` when
+/// there is nobody to ask.
 #[cfg(windows)]
-pub fn ask_install() -> Option<bool> {
+pub fn confirm(question: &str) -> Option<bool> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        IDNO, IDYES, MB_ICONQUESTION, MB_YESNOCANCEL, MessageBoxW,
+        IDYES, MB_ICONQUESTION, MB_YESNO, MessageBoxW,
     };
-    let text = crate::wide(
-        "Open pob:// and pob2:// build links in Solved Exile instead of Path of Building?\n\n\
-         Yes: register this program for the links.\n\
-         No: give the links back to Path of Building.\n\
-         Cancel: change nothing.",
-    );
-    let title = crate::wide("PoB links → Solved Exile");
-    match unsafe {
+    let text = crate::wide(question);
+    let title = crate::wide(crate::APP_NAME);
+    let answer = unsafe {
         MessageBoxW(
             std::ptr::null_mut(),
             text.as_ptr(),
             title.as_ptr(),
-            MB_YESNOCANCEL | MB_ICONQUESTION,
+            MB_YESNO | MB_ICONQUESTION,
         )
-    } {
-        IDYES => Some(true),
-        IDNO => Some(false),
-        _ => None,
-    }
+    };
+    Some(answer == IDYES)
+}
+
+/// Reads the answer from the controlling terminal, so it also works under
+/// `curl … | sh`, where stdin is the script.
+#[cfg(not(windows))]
+pub fn confirm(question: &str) -> Option<bool> {
+    use std::io::{BufRead, BufReader, Write};
+    let tty = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/tty")
+        .ok()?;
+    let mut out = tty.try_clone().ok()?;
+    writeln!(out, "{}\n\n{question}", crate::APP_NAME).ok()?;
+    write!(out, "[y/N] ").ok()?;
+    out.flush().ok()?;
+    let mut line = String::new();
+    BufReader::new(tty).read_line(&mut line).ok()?;
+    Some(matches!(
+        line.trim().to_ascii_lowercase().as_str(),
+        "y" | "yes"
+    ))
 }
 
 #[cfg(target_os = "macos")]
@@ -86,7 +102,8 @@ fn show(msg: &str, is_error: bool) {
     let text = msg.replace('\\', "\\\\").replace('"', "\\\"");
     let icon = if is_error { "stop" } else { "note" };
     let script = format!(
-        "display dialog \"{text}\" with title \"PoB links → Solved Exile\" buttons {{\"OK\"}} default button 1 with icon {icon}"
+        "display dialog \"{text}\" with title \"{app}\" buttons {{\"OK\"}} default button 1 with icon {icon}",
+        app = crate::APP_NAME
     );
     let _ = std::process::Command::new("/usr/bin/osascript")
         .args(["-e", &script])
@@ -96,7 +113,7 @@ fn show(msg: &str, is_error: bool) {
 #[cfg(not(any(windows, target_os = "macos")))]
 fn show(msg: &str, is_error: bool) {
     use std::process::{Command, Stdio};
-    let title = "PoB links → Solved Exile";
+    let title = crate::APP_NAME;
     let quiet = |c: &mut Command| {
         c.stdin(Stdio::null())
             .stdout(Stdio::null())
