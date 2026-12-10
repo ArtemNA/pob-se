@@ -21,7 +21,17 @@ Example: `pob://pobbin/Y6jHZomP3qPi`
 
 ## Install
 
-One small binary, no runtime. Downloads use the system `curl` (built into
+**Windows, the easy way:** download from
+[Releases](https://github.com/ArtemNA/pob-se/releases/latest) and double-click:
+
+- `pob-se-install.exe`: take over `pob://` and `pob2://` links
+- `pob-se-uninstall.exe`: give them back to Path of Building
+
+The exes are not code-signed, so Windows SmartScreen may warn on first run
+("More info" → "Run anyway"). All three files are the same program; the file
+name picks the action.
+
+**From the command line** (any OS): one small binary, no runtime. Downloads use the system `curl` (built into
 Windows 10 1803+, macOS and most Linux desktops). Everything is per user, no
 admin rights.
 
@@ -31,7 +41,9 @@ pob-se status       # show who handles the links
 pob-se uninstall    # give the links back to Path of Building
 ```
 
-On Windows you can also double-click `pob-se.exe` and answer the dialog.
+On Windows you can also double-click `pob-se.exe` and answer the dialog. Any
+copy of the binary whose name ends in `-install` or `-uninstall` does that
+action on a double click.
 
 Where it goes:
 

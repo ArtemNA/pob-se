@@ -130,9 +130,39 @@ fn main() -> ExitCode {
     }
 }
 
-/// Started without arguments: a double click on Windows asks what to do; the
-/// macOS bundle waits for the URL Apple Event; elsewhere print usage.
+/// What a double click does, from the file name: release builds ship the same
+/// binary as `pob-se-install` and `pob-se-uninstall`.
+#[derive(Debug, PartialEq, Eq)]
+enum NamedAction {
+    Install,
+    Uninstall,
+}
+
+fn action_from_name(path: &std::path::Path) -> Option<NamedAction> {
+    let stem = path.file_stem()?.to_string_lossy().to_ascii_lowercase();
+    // Browsers name repeated downloads "pob-se-install (1).exe".
+    let stem = stem.split(" (").next().unwrap_or(&stem).trim();
+    if stem.ends_with("-uninstall") || stem.ends_with("_uninstall") {
+        Some(NamedAction::Uninstall)
+    } else if stem.ends_with("-install") || stem.ends_with("_install") {
+        Some(NamedAction::Install)
+    } else {
+        None
+    }
+}
+
+/// Started without arguments: `*-install` / `*-uninstall` binaries do that;
+/// otherwise a double click on Windows asks what to do, the macOS bundle waits
+/// for the URL Apple Event, and elsewhere usage is printed.
 fn no_args() -> ExitCode {
+    match std::env::current_exe()
+        .ok()
+        .and_then(|p| action_from_name(&p))
+    {
+        Some(NamedAction::Install) => return report(install::install()),
+        Some(NamedAction::Uninstall) => return report(install::uninstall()),
+        None => {}
+    }
     #[cfg(windows)]
     {
         match notify::ask_install() {
@@ -158,5 +188,28 @@ fn no_args() -> ExitCode {
     {
         println!("{USAGE}");
         ExitCode::SUCCESS
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{NamedAction, action_from_name};
+    use std::path::Path;
+
+    #[test]
+    fn action_from_file_name() {
+        let a = |p: &str| action_from_name(Path::new(p));
+        assert_eq!(a("C:/dl/pob-se-install.exe"), Some(NamedAction::Install));
+        assert_eq!(
+            a("C:/dl/pob-se-uninstall.exe"),
+            Some(NamedAction::Uninstall)
+        );
+        assert_eq!(
+            a("C:/dl/POB-SE-Uninstall (2).exe"),
+            Some(NamedAction::Uninstall)
+        );
+        assert_eq!(a("/home/u/pob-se_install"), Some(NamedAction::Install));
+        assert_eq!(a("C:/dl/pob-se.exe"), None);
+        assert_eq!(a("C:/dl/installer.exe"), None);
     }
 }
