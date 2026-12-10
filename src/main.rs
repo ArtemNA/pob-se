@@ -1,0 +1,155 @@
+// A protocol handler must not flash a console window on Windows.
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+mod fetch;
+mod install;
+mod link;
+#[cfg(target_os = "macos")]
+mod macos_app;
+mod notify;
+mod open;
+
+use std::process::ExitCode;
+
+const USAGE: &str = "\
+pob-se: opens Path of Building links (pob://, pob2://) in Solved Exile
+
+Usage:
+  pob-se install           Handle pob:// and pob2:// links (current user only)
+  pob-se uninstall         Give the links back to the previous handler
+  pob-se status            Show who handles the links now
+  pob-se resolve <link>    Print the Solved Exile URL for a link, open nothing
+  pob-se <link>            Open a link, e.g. pob://pobbin/Y6jHZomP3qPi";
+
+#[cfg(windows)]
+pub fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// Lets `println!` reach the terminal when started from one on Windows.
+#[cfg(windows)]
+fn attach_console() {
+    use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole};
+    unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
+}
+
+fn resolve(uri: &str) -> Result<(link::BuildLink, String), String> {
+    let build = link::parse(uri).map_err(|e| e.to_string())?;
+    let body = fetch::get(&build.download_url).map_err(|e| {
+        format!(
+            "Could not download the build from {}:\n{e}",
+            build.site_label
+        )
+    })?;
+    let code = link::clean_code(&body).ok_or_else(|| {
+        format!(
+            "{} did not return a build code for \"{}\". The build may have been deleted.",
+            build.site_label, build.build_id
+        )
+    })?;
+    let url = link::solved_exile_url(build.game, &code);
+    Ok((build, url))
+}
+
+/// Resolves a link and opens it in the browser. Reports errors in a dialog.
+pub fn handle_link(uri: &str) -> bool {
+    match resolve(uri).and_then(|(_, url)| open::open_url(&url)) {
+        Ok(()) => true,
+        Err(e) => {
+            notify::error(&e);
+            false
+        }
+    }
+}
+
+fn report(result: Result<String, String>) -> ExitCode {
+    match result {
+        Ok(msg) => {
+            notify::info(&msg);
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            notify::error(&e);
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn main() -> ExitCode {
+    #[cfg(windows)]
+    attach_console();
+
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.first().map(String::as_str) {
+        Some("install") => report(install::install()),
+        Some("uninstall") => report(install::uninstall()),
+        Some("status") => report(install::status()),
+        Some("resolve") => match args.get(1).map(|a| resolve(a)) {
+            Some(Ok((build, url))) => {
+                eprintln!(
+                    "{} {} → {} chars",
+                    build.site_label,
+                    build.build_id,
+                    url.len()
+                );
+                println!("{url}");
+                ExitCode::SUCCESS
+            }
+            Some(Err(e)) => {
+                eprintln!("pob-se: {e}");
+                ExitCode::FAILURE
+            }
+            None => {
+                eprintln!("{USAGE}");
+                ExitCode::FAILURE
+            }
+        },
+        Some("-h" | "--help" | "help") => {
+            println!("{USAGE}");
+            ExitCode::SUCCESS
+        }
+        Some(uri) if uri.contains(':') => {
+            if handle_link(uri) {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            }
+        }
+        Some(_) => {
+            eprintln!("{USAGE}");
+            ExitCode::FAILURE
+        }
+        None => no_args(),
+    }
+}
+
+/// Started without arguments: a double click on Windows asks what to do; the
+/// macOS bundle waits for the URL Apple Event; elsewhere print usage.
+fn no_args() -> ExitCode {
+    #[cfg(windows)]
+    {
+        match notify::ask_install() {
+            Some(true) => report(install::install()),
+            Some(false) => report(install::uninstall()),
+            None => ExitCode::SUCCESS,
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let in_bundle = std::env::current_exe()
+            .map(|p| p.to_string_lossy().contains(".app/Contents/MacOS/"))
+            .unwrap_or(false);
+        if in_bundle {
+            macos_app::run();
+            ExitCode::SUCCESS
+        } else {
+            println!("{USAGE}");
+            ExitCode::SUCCESS
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        println!("{USAGE}");
+        ExitCode::SUCCESS
+    }
+}

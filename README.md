@@ -1,0 +1,71 @@
+# pob-se
+
+Opens Path of Building build links (`pob://…`, `pob2://…`) in
+[Solved Exile](https://app.solvedexile.com) instead of the Path of Building app.
+
+Build sites such as pobb.in or Maxroll show an "Open in Path of Building"
+button that starts a `pob://` (Path of Exile 1) or `pob2://` (Path of Exile 2)
+link. pob-se takes over those links, downloads the build code from the site and
+opens it at `app.solvedexile.com/poe1` or `/poe2`.
+
+## Supported sites
+
+Same list as Path of Building itself:
+
+| Link | Sites |
+|---|---|
+| `pob://` (PoE 1) | maxroll, pobcodes, pobbin, poeninja, pastebin, pastebinproxy, rentry, poedb |
+| `pob2://` (PoE 2) | maxroll, pobbin, poeninja, poe2db, pastebin, pastebinproxy, rentry |
+
+Example: `pob://pobbin/Y6jHZomP3qPi`
+
+## Install
+
+One small binary, no runtime. Downloads use the system `curl` (built into
+Windows 10 1803+, macOS and most Linux desktops). Everything is per user, no
+admin rights.
+
+```sh
+pob-se install      # take over pob:// and pob2://
+pob-se status       # show who handles the links
+pob-se uninstall    # give the links back to Path of Building
+```
+
+On Windows you can also double-click `pob-se.exe` and answer the dialog.
+
+Where it goes:
+
+- **Windows**: `%LOCALAPPDATA%\pob-se\pob-se.exe`, registry keys under
+  `HKCU\Software\Classes\pob` and `pob2`. The previous Path of Building keys are
+  saved and restored by `uninstall`.
+- **macOS**: `~/Applications/PoB to Solved Exile.app`, set as the default
+  handler through LaunchServices.
+- **Linux**: `~/.local/bin/pob-se` and `~/.local/share/applications/pob-se.desktop`,
+  set with `xdg-mime`.
+
+Installing or updating Path of Building may register its own handler again;
+run `pob-se install` once more if that happens.
+
+## Other commands
+
+```sh
+pob-se pob://pobbin/Y6jHZomP3qPi           # open one link
+pob-se resolve pob://pobbin/Y6jHZomP3qPi   # print the Solved Exile URL only
+```
+
+## Build
+
+```sh
+cargo build --release
+```
+
+## How it works
+
+Solved Exile reads a build code from the URL fragment:
+`https://app.solvedexile.com/poe1#build=<url-encoded PoB code>`. Codes are long,
+so when the URL is too long for the OS command line (over 30 000 characters on
+Windows) pob-se opens a small local HTML page that redirects to it.
+
+## License
+
+MIT

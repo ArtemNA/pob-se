@@ -1,0 +1,52 @@
+[package]
+name = "pob-se"
+version = "0.1.0"
+edition = "2024"
+description = "Opens pob:// and pob2:// build links in Solved Exile instead of Path of Building"
+license = "MIT"
+
+[dependencies]
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_System_Console",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSArray",
+    "NSEnumerator",
+    "NSString",
+    "NSURL",
+    "NSNotification",
+    "NSObject",
+] }
+objc2-app-kit = { version = "0.3", default-features = false, features = [
+    "std",
+    "NSApplication",
+    "NSResponder",
+    "NSRunningApplication",
+] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "CFString",
+    "CFURL",
+] }
+objc2-core-services = { version = "0.3", default-features = false, features = [
+    "std",
+    "LaunchServices",
+    "LSInfo",
+] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
