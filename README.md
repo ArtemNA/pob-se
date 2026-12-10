@@ -8,6 +8,11 @@ button that starts a `pob://` (Path of Exile 1) or `pob2://` (Path of Exile 2)
 link. pob-se takes over those links, downloads the build code from the site and
 opens it at `app.solvedexile.com/poe1` or `/poe2`.
 
+> **Unofficial.** pob-se is an independent community tool. It is not
+> affiliated with, endorsed by or supported by Solved Exile, Path of Building,
+> the build sites listed below, or Grinding Gear Games. Please don't send them
+> bug reports about it; open an issue here instead.
+
 ## Supported sites
 
 Same list as Path of Building itself:
@@ -93,3 +98,7 @@ Windows) pob-se opens a small local HTML page that redirects to it.
 ## License
 
 MIT
+
+Path of Exile is a trademark of Grinding Gear Games. Solved Exile, Path of
+Building and the build sites named here are the property of their respective
+owners and are named only to describe what this tool works with.
