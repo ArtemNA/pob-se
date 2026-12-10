@@ -19,6 +19,15 @@ pub fn error(msg: &str) {
     if HAS_OUTPUT.load(Ordering::Relaxed) {
         return;
     }
+    // In a terminal (install.sh, manual commands) the line above is enough;
+    // a link opened from the browser has no terminal and gets a dialog.
+    #[cfg(not(windows))]
+    {
+        use std::io::IsTerminal;
+        if std::io::stderr().is_terminal() {
+            return;
+        }
+    }
     show(msg, true);
 }
 
@@ -121,7 +130,8 @@ fn show(msg: &str, is_error: bool) {
     };
     let kind = if is_error { "--error" } else { "--info" };
     let mut c = Command::new("zenity");
-    c.args([kind, "--title", title, "--text", msg]);
+    // --no-markup: messages may contain `&` or `<` (URLs, curl errors).
+    c.args([kind, "--no-markup", "--title", title, "--text", msg]);
     quiet(&mut c);
     if c.status().is_ok_and(|s| s.success()) {
         return;

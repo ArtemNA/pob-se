@@ -24,61 +24,139 @@ Same list as Path of Building itself:
 
 Example: `pob://pobbin/Y6jHZomP3qPi`
 
-## Install
+## Install, update, uninstall
 
-One file, one click. Run it again to undo. Per user, no admin rights.
+Everything is per user; no admin rights. One file does all three: run it, and
+it asks the one question that applies (install, update to this version, or
+give the links back). The app is not code-signed.
 
-**Windows:** download `pob-se.exe` from
-[Releases](https://github.com/ArtemNA/pob-se/releases/latest) and double-click
-it. It asks whether to take over `pob://` and `pob2://` links; run it again and
-it offers to give them back to Path of Building. The exe is not code-signed, so
-SmartScreen may warn on first run ("More info" → "Run anyway").
+### Windows 10 (1803 or newer) and 11
 
-**macOS (Apple Silicon) and Linux (x86_64):** paste into Terminal:
+| | |
+|---|---|
+| **Install** | Download `pob-se.exe` from [Releases](https://github.com/ArtemNA/pob-se/releases/latest) and double-click it. Answer **Yes**. |
+| **Update** | Download the new `pob-se.exe` and double-click it. It offers to replace the installed version. |
+| **Uninstall** | Double-click the same `pob-se.exe` again and answer **Yes**. The links go back to Path of Building, or stop opening anything if it was not installed. (A newer copy offers to update instead.) |
+
+SmartScreen may warn on first run because the exe is unsigned: click
+**More info** → **Run anyway**. pob-se does not appear in Windows' "Installed
+apps" list; uninstall it as shown above.
+
+Without the download: press **Win+R**, paste
+`%LOCALAPPDATA%\pob-se\pob-se.exe uninstall` and press Enter.
+
+### macOS 11 or newer (Apple Silicon)
+
+Paste into **Terminal**, then answer `y`:
 
 ```sh
 curl -fsSL https://github.com/ArtemNA/pob-se/releases/latest/download/install.sh | sh
 ```
 
-The script downloads the binary for your system, checks its SHA-256 and asks
-the same question. Run the same command again to undo. Files fetched this way
-are not quarantined, so macOS does not block the unsigned app.
+| | |
+|---|---|
+| **Install** | Run the command above. |
+| **Update** | Run the same command; it offers to replace the installed version. |
+| **Uninstall** | Run the same command again; it offers to remove the app. |
 
-Where it goes:
+Without the question: `… | sh -s install` or `… | sh -s uninstall`. Without
+the download:
 
-- **Windows**: `%LOCALAPPDATA%\pob-se\pob-se.exe`, registry keys under
-  `HKCU\Software\Classes\pob` and `pob2`. The previous Path of Building keys
-  are saved and restored on uninstall.
-- **macOS**: `~/Applications/Solved Exile build opener (unofficial).app`, set as
-  the default handler through LaunchServices.
-- **Linux**: `~/.local/bin/pob-se` and
-  `~/.local/share/applications/pob-se.desktop`, set with `xdg-mime`.
+```sh
+~/Applications/"Solved Exile build opener.app"/Contents/MacOS/pob-se uninstall
+```
 
-Installing or updating Path of Building may register its own handler again;
-just run pob-se once more if that happens.
+Files fetched with `curl` are not quarantined, so macOS does not show the
+"Apple could not verify…" warning. A copy downloaded with a browser would be
+blocked, which is why there is no `.app` to download. Tested on macOS 26;
+Intel Macs: no build yet.
 
-Browsers ask before opening the app ("Open Solved Exile build opener
-(unofficial)?"). Tick "Always allow" in that prompt to skip it next time.
+### Linux (x86_64)
+
+Needs `curl` and `xdg-utils` (`xdg-mime`, `xdg-open`), present on most
+desktops. Same command and answers as macOS:
+
+```sh
+curl -fsSL https://github.com/ArtemNA/pob-se/releases/latest/download/install.sh | sh
+```
+
+Without the download: `~/.local/bin/pob-se uninstall`.
+
+### Where it goes
+
+- **Windows**: `%LOCALAPPDATA%\pob-se\pob-se.exe`; registry keys under
+  `HKCU\Software\Classes\pob` and `pob2`. Path of Building's own keys are
+  saved under `HKCU\Software\pob-se\backup` and put back on uninstall.
+- **macOS**: `~/Applications/Solved Exile build opener.app`, the default
+  handler in LaunchServices; the previous handler is saved in
+  `~/Library/Application Support/pob-se`.
+- **Linux**: `~/.local/bin/pob-se`,
+  `~/.local/share/applications/pob-se.desktop` and `xdg-mime` defaults; the
+  previous handler is saved in `~/.local/share/pob-se`.
+
+Uninstall removes all of it.
+
+### Solved Exile app (PWA)
+
+If you installed Solved Exile as an app from Chrome or Edge ("Install Solved
+Exile" in the browser), builds open in that app window instead of a browser
+tab. Nothing to set up: pob-se looks for the installed app on every click
+(Windows: Chrome/Edge's entry in installed apps; macOS: `~/Applications/Chrome
+Apps` or `Edge Apps`; Linux: the app's launcher in
+`~/.local/share/applications`). Uninstall the app and builds go back to the
+browser. To see which one is used, run `status`: on Windows press **Win+R**
+and enter `%LOCALAPPDATA%\pob-se\pob-se.exe status`; on macOS
+`~/Applications/"Solved Exile build opener.app"/Contents/MacOS/pob-se status`;
+on Linux `~/.local/bin/pob-se status`. Very long builds (over
+about 30 000 characters of address) always use the browser.
+
+### Good to know
+
+- Browsers ask before opening the app: "Open Solved Exile build opener?". Tick
+  "Always allow" to skip the question next time. Chrome on Linux shows
+  `xdg-open` there instead of the name.
+- Installing or updating Path of Building can take the links back. Run pob-se
+  again to take them over; uninstall then returns them to the new Path of
+  Building.
+- After a click it takes a second or two (up to 30 s on a slow site) to
+  download the build before the browser opens. No need to click again.
+- Everything the app shows is in English.
+- A copy of the program renamed to end in `-install` or `-uninstall` (as the
+  0.1.0 release shipped them) does that action without asking.
+
+## Privacy
+
+- When you open a link, pob-se downloads the build from the site in the link
+  (pobb.in, poe.ninja, …). That site sees your IP address and the user agent
+  `pob-se/<version>`, as it would for Path of Building.
+- The build goes to Solved Exile in the `#build=` part of the address. Browsers
+  do not send that part to the server with the page request; Solved Exile's
+  page reads it in your browser. Like any address, it stays in your browser
+  history (and history sync, if you use it).
+- For very long builds pob-se writes a small redirect page to a per-user
+  temporary folder; such pages are deleted after a day.
+- pob-se sends nothing else anywhere and keeps no logs.
 
 ## Status
 
 Quickly written, MIT, use it however you like.
 
-- **Windows 11**: install, uninstall (restores Path of Building's registry keys
-  exactly) and real links from pobb.in and poe.ninja opening in Solved Exile.
-- **macOS 26 (Apple Silicon)**: install and uninstall through `install.sh`, and
-  a real `pob://` link opening the build in the browser.
+- **Windows 11**: install by double-click, and real "Open in Path of
+  Building" clicks in Chrome and Edge opening the build in Solved Exile, in
+  the browser and in the installed Solved Exile app.
+- **macOS 26 (Apple Silicon)**: install, update and uninstall through
+  `install.sh`, and real `pob://` links opening the build in the browser and
+  in the installed Solved Exile app.
 - **Linux**: tested in a sandbox (WSL Ubuntu) with stand-ins for `xdg-mime` and
-  `xdg-open`; not yet on a real desktop. Chrome on Linux names the handler
-  `xdg-open` in its prompt.
+  `xdg-open`; not yet on a real desktop.
 - Downloads tested live against pobb.in and poe.ninja; the other sites use the
   URLs from Path of Building's own table.
 
 ## Command line
 
 ```sh
-pob-se                                     # ask, then install or uninstall
-pob-se install | uninstall | status
+pob-se                                     # ask: install, update or uninstall
+pob-se install | uninstall | status | --version
 pob-se pob://pobbin/Y6jHZomP3qPi           # open one link
 pob-se resolve pob://pobbin/Y6jHZomP3qPi   # print the Solved Exile URL only
 ```
@@ -96,8 +174,8 @@ CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld cargo build --release --t
 
 Solved Exile reads a build code from the URL fragment:
 `https://app.solvedexile.com/poe1#build=<url-encoded PoB code>`. Codes are long,
-so when the URL is too long for the OS command line (over 30 000 characters on
-Windows) pob-se opens a small local HTML page that redirects to it.
+so when the URL is too long to pass on a command line (over 30 000
+characters) pob-se opens a small local HTML page that redirects to it.
 
 ## License
 

@@ -9,22 +9,163 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, SystemTime};
 
-#[cfg(windows)]
+/// Longest URL passed on a command line. Windows caps a command line at
+/// 32 767 characters; on macOS and Linux a running Chromium receives the
+/// command line of a second launch over a socket that is reportedly capped
+/// near 32 KiB, so the same limit applies everywhere. Longer URLs go through
+/// the redirect page.
 const DIRECT_LIMIT: usize = 30_000;
-#[cfg(target_os = "linux")]
-const DIRECT_LIMIT: usize = 100_000; // MAX_ARG_STRLEN is 128 KiB
-#[cfg(not(any(windows, target_os = "linux")))]
-const DIRECT_LIMIT: usize = 100_000;
 
 pub fn open_url(url: &str) -> Result<(), String> {
+    // The installed Solved Exile app gets the build when it fits on its
+    // command line; otherwise, or if starting it fails, use the browser.
+    if url.len() <= DIRECT_LIMIT
+        && let Some(app) = crate::pwa::find()
+        && started_ok(app.command(url))
+    {
+        return Ok(());
+    }
     if url.len() <= DIRECT_LIMIT {
         return open_target(url);
     }
     let page = write_trampoline(url)?;
+    open_page(&page)
+}
+
+/// Starts the app and treats a quick non-zero exit (a wrapper or browser that
+/// refused the request, an app entry left behind after uninstalling the app)
+/// as failure, so the caller falls back to the browser. A browser that keeps
+/// running, or hands the request to its running instance and exits 0, counts
+/// as success.
+fn started_ok(mut cmd: std::process::Command) -> bool {
+    use std::process::Stdio;
+    let Ok(mut child) = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_millis(1500);
+    while std::time::Instant::now() < deadline {
+        match child.try_wait() {
+            Ok(Some(status)) => return launched(status),
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(50)),
+            Err(_) => return true,
+        }
+    }
+    true
+}
+
+/// Whether a finished app launch counts as done. Windows Chromium exits 0
+/// after handing the request to a running browser. On macOS and Linux a
+/// non-zero code may still mean "handed over" (measured: 0 on macOS; Linux
+/// not measured), so only "could not run" (126/127, e.g. a missing Flatpak or
+/// wrapper target) falls back, to avoid opening the build twice.
+fn launched(status: std::process::ExitStatus) -> bool {
+    #[cfg(windows)]
+    {
+        status.success()
+    }
+    #[cfg(not(windows))]
+    {
+        !matches!(status.code(), Some(126 | 127))
+    }
+}
+
+/// Opens the redirect page in the default *web browser*. Handing the file to
+/// the OS would use whatever app owns `.html` (often Edge or an editor), so
+/// ask for the `https` handler and start it with the file; fall back to the
+/// `.html` handler if that lookup fails.
+#[cfg(windows)]
+fn open_page(page: &std::path::Path) -> Result<(), String> {
+    if let Some(browser) = https_browser()
+        && std::process::Command::new(&browser)
+            .arg(page)
+            .spawn()
+            .is_ok()
+    {
+        return Ok(());
+    }
     open_target(&page.to_string_lossy())
 }
 
+#[cfg(windows)]
+fn https_browser() -> Option<PathBuf> {
+    use windows_sys::Win32::UI::Shell::{
+        ASSOCF_IS_PROTOCOL, ASSOCF_NOTRUNCATE, ASSOCSTR_EXECUTABLE, AssocQueryStringW,
+    };
+    let scheme = crate::wide("https");
+    let verb = crate::wide("open");
+    let mut buf = vec![0u16; 1024];
+    let mut len = buf.len() as u32;
+    let hr = unsafe {
+        AssocQueryStringW(
+            ASSOCF_IS_PROTOCOL | ASSOCF_NOTRUNCATE,
+            ASSOCSTR_EXECUTABLE,
+            scheme.as_ptr(),
+            verb.as_ptr(),
+            buf.as_mut_ptr(),
+            &mut len,
+        )
+    };
+    if hr != 0 {
+        return None;
+    }
+    let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+    let path = PathBuf::from(String::from_utf16_lossy(&buf[..end]));
+    path.is_file().then_some(path)
+}
+
+/// macOS: `open -b <https handler>` so the page lands in the default browser.
+#[cfg(target_os = "macos")]
+fn open_page(page: &std::path::Path) -> Result<(), String> {
+    #[allow(deprecated)]
+    let browser = {
+        let scheme = objc2_core_foundation::CFString::from_str("https");
+        unsafe { objc2_core_services::LSCopyDefaultHandlerForURLScheme(&scheme) }
+            .map(|h| h.to_string())
+    };
+    if let Some(id) = browser {
+        let ok = std::process::Command::new("/usr/bin/open")
+            .arg("-b")
+            .arg(&id)
+            .arg(page)
+            .status()
+            .is_ok_and(|s| s.success());
+        if ok {
+            return Ok(());
+        }
+    }
+    open_target(&page.to_string_lossy())
+}
+
+/// Linux: `xdg-open` on an `.html` file normally starts the web browser.
+#[cfg(not(any(windows, target_os = "macos")))]
+fn open_page(page: &std::path::Path) -> Result<(), String> {
+    open_target(&page.to_string_lossy())
+}
+
+/// A per-user folder for redirect pages. Windows `%TEMP%` and the macOS
+/// `$TMPDIR` are per user already; on Linux `/tmp` is shared, where another
+/// local user could pre-create `pob-se` and swap the page, so use
+/// `$XDG_RUNTIME_DIR` (0700) or `~/.cache` instead.
 fn trampoline_dir() -> PathBuf {
+    #[cfg(target_os = "linux")]
+    {
+        let private = std::env::var_os("XDG_RUNTIME_DIR")
+            .filter(|p| !p.is_empty())
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("HOME")
+                    .filter(|p| !p.is_empty())
+                    .map(|h| PathBuf::from(h).join(".cache"))
+            });
+        if let Some(dir) = private {
+            return dir.join("pob-se");
+        }
+    }
     std::env::temp_dir().join("pob-se")
 }
 
@@ -115,15 +256,29 @@ fn open_target(target: &str) -> Result<(), String> {
 #[cfg(not(any(windows, target_os = "macos")))]
 fn open_target(target: &str) -> Result<(), String> {
     use std::process::{Command, Stdio};
-    // xdg-open may block until the browser exits; detach instead of waiting.
-    Command::new("xdg-open")
+    // xdg-open may block until the browser exits, so do not wait for it; but
+    // catch a quick failure (no browser, no handler) instead of staying silent.
+    let mut child = Command::new("xdg-open")
         .arg(target)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map(|_| ())
-        .map_err(|e| format!("Could not run xdg-open: {e}"))
+        .map_err(|e| format!("Could not run xdg-open: {e}"))?;
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+    while std::time::Instant::now() < deadline {
+        match child.try_wait() {
+            Ok(Some(status)) if !status.success() => {
+                return Err(format!(
+                    "xdg-open could not open a browser ({status}). Is a default web browser set?"
+                ));
+            }
+            Ok(Some(_)) => return Ok(()),
+            Ok(None) => std::thread::sleep(std::time::Duration::from_millis(100)),
+            Err(_) => return Ok(()),
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

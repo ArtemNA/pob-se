@@ -5,7 +5,7 @@
 
 use std::{env, fs, path::PathBuf};
 
-const APP_NAME: &str = "Solved Exile build opener (unofficial)";
+const APP_NAME: &str = "Solved Exile build opener";
 
 fn main() {
     println!("cargo:rustc-env=POB_SE_APP_NAME={APP_NAME}");

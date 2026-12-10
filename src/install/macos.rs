@@ -6,7 +6,7 @@
 //! but still work and cover macOS 10.13+.
 #![allow(deprecated)]
 
-use super::{SCHEMES, copy_self};
+use super::{SCHEMES, copy_self, merged_previous_handlers, recorded_handler, write_atomic};
 use objc2_core_foundation::{CFString, CFURL};
 use objc2_core_services::{
     LSCopyDefaultHandlerForURLScheme, LSRegisterURL, LSSetDefaultHandlerForURLScheme,
@@ -15,8 +15,11 @@ use std::path::PathBuf;
 use std::process::Command;
 
 pub const BUNDLE_ID: &str = "local.pob-se.handler";
-/// Bundle name used by 0.1.0; removed on install and uninstall.
-const LEGACY_APP: &str = "PoB to Solved Exile.app";
+/// Bundle names of earlier builds; removed on install and uninstall.
+const LEGACY_APPS: [&str; 2] = [
+    "PoB to Solved Exile.app",
+    "Solved Exile build opener (unofficial).app",
+];
 const LSREGISTER: &str = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister";
 
 fn home() -> Result<PathBuf, String> {
@@ -29,6 +32,13 @@ fn app_path() -> Result<PathBuf, String> {
     Ok(home()?
         .join("Applications")
         .join(format!("{}.app", crate::APP_NAME)))
+}
+
+/// Where install puts the binary that the links run.
+pub fn installed_binary() -> Option<PathBuf> {
+    app_path()
+        .ok()
+        .map(|app| app.join("Contents").join("MacOS").join("pob-se"))
 }
 
 fn state_path() -> Result<PathBuf, String> {
@@ -94,13 +104,17 @@ fn remove_bundle(app: &std::path::Path) -> Result<bool, String> {
     Ok(true)
 }
 
-fn legacy_app_path() -> Result<PathBuf, String> {
-    Ok(home()?.join("Applications").join(LEGACY_APP))
+fn legacy_app_paths() -> Result<Vec<PathBuf>, String> {
+    let apps = home()?.join("Applications");
+    Ok(LEGACY_APPS.iter().map(|name| apps.join(name)).collect())
 }
 
 pub fn install() -> Result<String, String> {
-    // Same bundle id under the 0.1.0 name: drop it so only one app claims it.
-    remove_bundle(&legacy_app_path()?)?;
+    // Earlier builds used the same bundle id under another name: drop them so
+    // only one app claims it.
+    for old in legacy_app_paths()? {
+        remove_bundle(&old)?;
+    }
     let app = app_path()?;
     let contents = app.join("Contents");
     std::fs::create_dir_all(contents.join("MacOS")).map_err(|e| e.to_string())?;
@@ -125,17 +139,13 @@ pub fn install() -> Result<String, String> {
     }
 
     let mut report = vec![format!("Installed {}", app.display())];
+    // Remember who handles the links now, so uninstall can give them back.
     let state = state_path()?;
-    if !state.exists() {
-        let lines: Vec<String> = SCHEMES
-            .iter()
-            .map(|s| {
-                let prev = default_handler(s).filter(|h| !h.eq_ignore_ascii_case(BUNDLE_ID));
-                format!("{s}={}", prev.unwrap_or_default())
-            })
-            .collect();
-        std::fs::create_dir_all(state.parent().unwrap()).map_err(|e| e.to_string())?;
-        std::fs::write(&state, lines.join("\n") + "\n").map_err(|e| e.to_string())?;
+    let old = std::fs::read_to_string(&state).unwrap_or_default();
+    let merged =
+        merged_previous_handlers(&old, default_handler, |h| h.eq_ignore_ascii_case(BUNDLE_ID));
+    if merged != old {
+        write_atomic(&state, &merged)?;
     }
     for scheme in SCHEMES {
         set_handler(scheme, BUNDLE_ID)?;
@@ -146,33 +156,55 @@ pub fn install() -> Result<String, String> {
 
 pub fn uninstall() -> Result<String, String> {
     let mut report = Vec::new();
+    let mut failed = false;
     let state = state_path()?;
     let previous = std::fs::read_to_string(&state).unwrap_or_default();
+    // A failed restore (say, the previous app was deleted) must not stop the
+    // clean-up, or every later run would still find pob-se installed.
     for scheme in SCHEMES {
-        let prev = previous
-            .lines()
-            .find_map(|l| l.strip_prefix(&format!("{scheme}=")))
-            .map(str::trim)
-            .filter(|p| !p.is_empty());
-        match prev {
-            Some(p) => {
-                set_handler(scheme, p)?;
-                report.push(format!("{scheme}:// restored: {p}"));
-            }
+        match recorded_handler(&previous, scheme) {
+            Some(p) => match set_handler(scheme, &p) {
+                Ok(()) => report.push(format!("{scheme}:// restored: {p}")),
+                Err(e) => {
+                    report.push(format!("Could not give {scheme}:// back to {p}: {e}"));
+                    failed = true;
+                }
+            },
             None => report.push(format!("{scheme}:// had no previous handler.")),
         }
     }
 
-    for app in [app_path()?, legacy_app_path()?] {
-        if remove_bundle(&app)? {
-            report.push(format!("Removed {}", app.display()));
+    let mut apps = legacy_app_paths()?;
+    apps.push(app_path()?);
+    for app in apps {
+        match remove_bundle(&app) {
+            Ok(true) => report.push(format!("Removed {}", app.display())),
+            Ok(false) => {}
+            Err(e) => {
+                report.push(e);
+                failed = true;
+            }
         }
     }
     let _ = std::fs::remove_file(&state);
     if let Some(dir) = state.parent() {
         let _ = std::fs::remove_dir(dir);
     }
+    if failed {
+        return Err(report.join("\n"));
+    }
     Ok(report.join("\n"))
+}
+
+/// True when install saved another app's handler that uninstall would bring
+/// back.
+pub fn has_previous_handler() -> bool {
+    let state = state_path()
+        .and_then(|p| std::fs::read_to_string(p).map_err(|e| e.to_string()))
+        .unwrap_or_default();
+    SCHEMES
+        .iter()
+        .any(|s| recorded_handler(&state, s).is_some())
 }
 
 /// True when both schemes open our bundle and it is still on disk.
@@ -187,7 +219,12 @@ pub fn status() -> Result<String, String> {
     let lines: Vec<String> = SCHEMES
         .iter()
         .map(|s| match default_handler(s) {
-            Some(h) if h.eq_ignore_ascii_case(BUNDLE_ID) => format!("{s}:// → Solved Exile ({h})"),
+            Some(h) if h.eq_ignore_ascii_case(BUNDLE_ID) && is_installed() => {
+                format!("{s}:// → Solved Exile ({h})")
+            }
+            Some(h) if h.eq_ignore_ascii_case(BUNDLE_ID) => {
+                format!("{s}:// → nothing (app removed)")
+            }
             Some(h) => format!("{s}:// → {h}"),
             None => format!("{s}:// → no handler"),
         })

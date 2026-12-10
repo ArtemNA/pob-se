@@ -36,6 +36,8 @@ fn curl_command() -> Command {
 pub fn get(url: &str) -> Result<String, String> {
     let out = curl_command()
         .args([
+            // Ignore ~/.curlrc and %APPDATA%\\_curlrc: must be the first argument.
+            "-q",
             "--silent",
             "--show-error",
             "--location",
@@ -60,11 +62,60 @@ pub fn get(url: &str) -> Result<String, String> {
 
     if !out.status.success() {
         let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        return Err(if err.is_empty() {
-            format!("curl failed ({})", out.status)
-        } else {
-            err
-        });
+        return Err(explain(&err, out.status));
     }
     String::from_utf8(out.stdout).map_err(|_| "The site returned non-text data.".to_string())
+}
+
+/// Turns curl's error text into a sentence a player can act on; the raw
+/// text stays at the end for bug reports.
+fn explain(err: &str, status: std::process::ExitStatus) -> String {
+    let http = |codes: &[&str]| {
+        codes
+            .iter()
+            .any(|c| err.contains(&format!("returned error: {c}")))
+    };
+    let hint = if http(&["404", "410"]) {
+        "The build was not found. It may have been deleted, or the link is wrong."
+    } else if http(&["429", "500", "502", "503", "504"]) {
+        "The build site is busy or down. Try again in a minute."
+    } else if err.contains("Could not resolve host") || err.contains("Failed to connect") {
+        "Could not reach the build site. Check your internet connection."
+    } else if err.contains("timed out") {
+        "The build site did not answer in time. Try again."
+    } else {
+        "The download failed."
+    };
+    if err.is_empty() {
+        format!("{hint} (curl {status})")
+    } else {
+        format!("{hint}\n\n{err}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn explains_common_failures() {
+        let ok = std::process::Command::new(if cfg!(windows) { "cmd" } else { "true" })
+            .args(if cfg!(windows) {
+                &["/c", "exit 0"][..]
+            } else {
+                &[][..]
+            })
+            .status()
+            .unwrap();
+        let e = |t: &str| super::explain(t, ok);
+        assert!(
+            e("curl: (22) The requested URL returned error: 404")
+                .starts_with("The build was not found")
+        );
+        assert!(
+            e("curl: (22) The requested URL returned error: 429")
+                .starts_with("The build site is busy")
+        );
+        assert!(e("curl: (6) Could not resolve host: pobb.in").starts_with("Could not reach"));
+        assert!(e("curl: (28) Operation timed out").starts_with("The build site did not answer"));
+        assert!(e("something else").starts_with("The download failed."));
+    }
 }

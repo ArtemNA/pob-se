@@ -235,9 +235,15 @@ fn is_valid_id(id: &str) -> bool {
 }
 
 /// Normalizes a downloaded body into a PoB build code (base64 of deflated XML).
+///
+/// A code is base64 of zlib data, and a zlib stream starts with 0x78 and one
+/// of 0x01/0x5E/0x9C/0xDA, which base64 renders as `eA`, `eF`, `eJ` or `eN`.
+/// Checking that prefix keeps a plain-text page ("Too Many Requests", "This
+/// paste has been removed") from being sent to Solved Exile as a build.
 pub fn clean_code(body: &str) -> Option<String> {
     let code: String = body.chars().filter(|c| !c.is_whitespace()).collect();
     let ok = code.len() >= 20
+        && matches!(code.get(..2), Some("eA" | "eF" | "eJ" | "eN"))
         && code
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '=' | '-' | '_'));
@@ -383,6 +389,13 @@ mod tests {
             Some("eNrtfWlz27q_S-+/=abcdEFGH")
         );
         assert_eq!(clean_code("<html>not found</html>"), None);
+        // Plain-text error pages collapse to letters once spaces go.
+        assert_eq!(clean_code("Too Many Requests Please try again later"), None);
+        assert_eq!(clean_code("This paste has been removed by its owner"), None);
+        assert_eq!(
+            clean_code("eJyrVkrOz0tLTVGyUlBKzElVqgUAOGcGBA==").as_deref(),
+            Some("eJyrVkrOz0tLTVGyUlBKzElVqgUAOGcGBA==")
+        );
         assert_eq!(clean_code("short"), None);
     }
 
